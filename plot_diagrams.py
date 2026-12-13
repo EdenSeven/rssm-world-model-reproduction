@@ -1,6 +1,12 @@
 """
-Generate publication-grade schematic & architecture figures (Figures 1-4)
-for the RSSM World Model experimental reproduction paper.
+论文原理与架构示意图绘制脚本（自动生成 图 1 ~ 图 4，300 DPI 高清 PNG）。
+
+【小白导读：这 4 张原理图是理解世界模型的最佳路线图！】
+本脚本用 Matplotlib 矢量绘图原生绘制论文前几章的 4 张概念/架构图，输出到 `figures/` 目录：
+- 图 1 (`fig1_world_model_evolution.png`)：世界模型四大演进范式时间线（V-M-C -> RSSM -> Transformer/Diffusion -> JEPA）；
+- 图 2 (`fig2_pgm_comparison.png`)：概率图模型对比（纯确定 Det-RNN vs 纯随机 Stoch-SSM vs 完整 RSSM）；
+- 图 3 (`fig3_rssm_architecture.png`)：Dreamer-RSSM 完整双模块架构图（左：闭环滤波学世界模型；右：潜空间做梦学策略）；
+- 图 4 (`fig4_imagination_rollout.png`)：潜空间 H 步开环想象与解析梯度反传示意图（红色虚线展示梯度如何穿过冻结的世界模型）。
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def draw_box(ax, x, y, w, h, text, fc="#EEF4FB", ec="#2B5C8F", lw=1.6, fontsize=9.5, bold=False, tc="#1A2530", subtext=None):
+    """辅助绘图函数：在坐标 (x, y) 绘制带圆角阴影风格的流程图方框，支持主标题 + 副标题两行文字。"""
     box = FancyBboxPatch(
         (x, y), w, h,
         boxstyle="round,pad=0.02,rounding_size=0.06",
@@ -43,6 +50,7 @@ def draw_box(ax, x, y, w, h, text, fc="#EEF4FB", ec="#2B5C8F", lw=1.6, fontsize=
 
 
 def draw_arrow(ax, x1, y1, x2, y2, color="#2D3748", lw=1.5, style="-|>", ls="-", rad=0.0, label=None, lx=0, ly=0, lsize=8.5):
+    """辅助绘图函数：绘制从 (x1, y1) 到 (x2, y2) 的直线或弧线箭头（rad 控制弯曲度），可选带白底标签。"""
     arr = FancyArrowPatch(
         (x1, y1), (x2, y2),
         arrowstyle=style, mutation_scale=12,
@@ -57,7 +65,7 @@ def draw_arrow(ax, x1, y1, x2, y2, color="#2D3748", lw=1.5, style="-|>", ls="-",
 
 
 def make_fig1_taxonomy():
-    """Figure 1: Evolution of the 4 World Model paradigms."""
+    """图 1：世界模型技术演进四大范式时间线（从 2018 经典 V-M-C 到如今的 V-JEPA / DINO-WM）。"""
     fig, ax = plt.subplots(figsize=(10.5, 4.6), dpi=300)
     ax.set_xlim(0, 10.5)
     ax.set_ylim(0, 4.6)
@@ -145,7 +153,7 @@ def make_fig1_taxonomy():
 
 
 def make_fig2_pgm_comparison():
-    """Figure 2: Probabilistic Graphical Models: Det-RNN vs Stoch-SSM vs RSSM."""
+    """图 2：三种状态空间模型的概率图结构对比（方块代表确定性记忆 h_t，圆圈代表随机隐变量 z_t）。"""
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.3), dpi=300)
     titles = [
         "(a) 纯确定性递归模型 (Det-RNN)",
@@ -227,7 +235,7 @@ def make_fig2_pgm_comparison():
 
 
 def make_fig3_rssm_architecture():
-    """Figure 3: Complete Dreamer-RSSM architecture (Filtering vs Imagination & KL Balancing)."""
+    """图 3：Dreamer-RSSM 完整双模块架构（左半：闭环滤波与 KL 平衡；右半：冻结先验做梦与 Actor-Critic 优化）。"""
     fig, ax = plt.subplots(figsize=(10.5, 4.8), dpi=300)
     ax.set_xlim(0, 10.5)
     ax.set_ylim(0, 4.8)
@@ -301,7 +309,7 @@ def make_fig3_rssm_architecture():
 
 
 def make_fig4_imagination_rollout():
-    """Figure 4: Latent Imagination Unrolling & Backpropagation Through Dynamics."""
+    """图 4：潜空间 H 步开环想象展开图（绿色为真实滤波热身，蓝色为纯脑内推演，红虚线为重参数化梯度回传路径）。"""
     fig, ax = plt.subplots(figsize=(10.5, 4.1), dpi=300)
     ax.set_xlim(0, 10.5)
     ax.set_ylim(0, 4.2)

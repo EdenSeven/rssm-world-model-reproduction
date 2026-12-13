@@ -1,12 +1,12 @@
 """
-Data-driven Word (.docx) Graduate Course Paper generator.
+数据驱动的 Word（.docx）课程论文一键自动生成脚本。
 
-Reads all real experimental results from:
-    /home/antigravity/rssm_world_model/results/experiment_results.json
-and clones the exact styling/cover/headers/margins of:
-    /home/antigravity/学号+姓名.docx
-to produce a submission-ready Word paper:
-    /home/antigravity/学号+姓名_世界模型RSSM实验复现论文.docx
+【模块作用】：
+读取 `results/experiment_results.json` 中的全部真实实验指标、汇总统计量，
+结合 `figures/` 中的 11 张插图、`equations/` 中的 10 张公式图片与 `paper_refs.py` 文献列表，
+基于 `template.docx` 自动排版生成最终提交版 Word 论文：
+    学号+姓名_世界模型RSSM实验复现论文.docx
+所有正文数字和表格数据均由真实实验 JSON 动态填充，保证论文数据与代码实验 100% 一致。
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ PAPER_TITLE = "基于循环状态空间模型（RSSM）的潜在世界模型实�
 
 
 def agg(data: dict, prefix: str, seeds=(0, 1, 2)) -> dict:
+    """跨多个随机种子聚合同一实验配置的各项指标（最终回报、耗时、推理延迟、开环 RMSE 与 R^2）。"""
     finals, times, infs, r2s, maes = [], [], [], [], []
     rmses = []
     curves = []
@@ -83,6 +84,7 @@ def agg(data: dict, prefix: str, seeds=(0, 1, 2)) -> dict:
 
 
 def steps_to_threshold(agg_dict: dict, threshold: float = -400.0) -> str:
+    """计算平均回报首次达到给定阈值（默认 -400.0）所需的真实环境交互步数，用于量化样本效率。"""
     if agg_dict["curve_m"] is None:
         return "未达到"
     for st, val in zip(agg_dict["steps"], agg_dict["curve_m"]):
@@ -92,10 +94,12 @@ def steps_to_threshold(agg_dict: dict, threshold: float = -400.0) -> str:
 
 
 def fmt_pm(m: float, s: float, dec: int = 1) -> str:
+    """将均值 m 和标准差 s 格式化为学术表格常用的 `均值 ± 标准差` 字符串。"""
     return f"{m:.{dec}f} ± {s:.{dec}f}"
 
 
 def build():
+    """论文构建主流程：读取实验数据 -> 汇总统计 -> 依次写入各章节正文、公式、图表、三线表与参考文献 -> 保存并清理冗余媒体。"""
     with open(RES_PATH, "r", encoding="utf-8") as f:
         data = json.load(f)
 
@@ -581,7 +585,10 @@ def build():
 
 
 def prune_unreferenced_media(docx_path: str) -> None:
-    """Remove unused legacy media parts inherited from the template docx."""
+    """
+    清理 `.docx` 压缩包中残留的模板无用图片文件（docx 本质是 zip 包）。
+    如果不清理，模板原本附带的旧图片会一直留在 word/media/ 里增大文件体积。
+    """
     import shutil
     import zipfile
     import xml.etree.ElementTree as ET

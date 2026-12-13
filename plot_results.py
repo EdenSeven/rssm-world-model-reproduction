@@ -1,6 +1,16 @@
 """
-Generate all experimental result figures (Figures 5-11) from real JSON logs in:
-    /home/antigravity/rssm_world_model/results/experiment_results.json
+论文实验结果图表绘制脚本（自动生成 图 5 ~ 图 11，300 DPI 高清 PNG）。
+
+【小白导读：这个脚本画的每张图分别说明了什么？】
+本脚本读取 `run_experiments.py` 跑出来的真实多随机种子日志 `results/experiment_results.json`，
+计算“均值 ± 标准差”阴影带，并输出 7 张学术分析图到 `figures/` 目录：
+- 图 5 (`fig5_ablation_arch.png`)：架构消融对比（完整 RSSM vs 纯确定 Det-RNN vs 纯随机 Stoch-SSM）；
+- 图 6 (`fig6_ablation_kl.png`)：KL 平衡系数 alpha 消融（对比 0.5 / 0.8 / 0.95 对控制与预测的影响）；
+- 图 7 (`fig7_ablation_horizon.png`)：做梦步长 Horizon H 消融（对比看 5 步、15 步、30 步的收益与耗时权衡）；
+- 图 8 (`fig8_rollout_compounding.png`)：30 步纯开环想象轨迹对比 & 复合误差随步数 k 的增长曲线；
+- 图 9 (`fig9_noise_robustness.png`)：POMDP 传感器噪声鲁棒性曲线（同噪声训练 vs 零样本噪声偏移）；
+- 图 10 (`fig10_baseline_comparison.png`)：主方法横向对比（Dreamer-RSSM vs MLP-MBRL vs SAC vs PPO）；
+- 图 11 (`fig11_control_visualization.png`)：倒立摆真实起摆与稳态控制物理轨迹可视化（角度/角速度/力矩/奖励）。
 """
 
 from __future__ import annotations
@@ -9,9 +19,11 @@ import json
 import os
 import numpy as np
 import matplotlib
+# 使用无界面后端 Agg（服务器/后台直接保存 PNG，不弹窗）
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+# 配置跨平台中文字体回退链与 STIX 数学公式字体，避免中文乱码或负号显示异常
 plt.rcParams["font.sans-serif"] = [
     "Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC", "Heiti TC", "WenQuanYi Micro Hei", "DejaVu Sans"
 ]
@@ -25,6 +37,7 @@ RES_PATH = os.path.join(BASE_DIR, "results", "experiment_results.json")
 OUT_DIR = os.path.join(BASE_DIR, "figures")
 os.makedirs(OUT_DIR, exist_ok=True)
 
+# 统一各算法/模型的学术配色方案，保证全文所有图表颜色语义一致
 COLORS = {
     "rssm": "#1E5AA8",      # Royal blue
     "det": "#D97706",       # Amber
@@ -36,11 +49,16 @@ COLORS = {
 
 
 def load_results():
+    """从 results/experiment_results.json 加载全部多随机种子实验日志。"""
     with open(RES_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
 def aggregate_curves(data, prefix, seeds=(0, 1, 2)):
+    """
+    聚合同一配置下多个随机种子的实验数据，计算均值（mean）和标准差（std）。
+    这样画出来的学习曲线才会带有“阴影误差带”，体现实验结论的统计可靠性。
+    """
     curves = []
     steps = None
     finals = []
@@ -78,13 +96,14 @@ def aggregate_curves(data, prefix, seeds=(0, 1, 2)):
 
 
 def style_ax(ax):
+    """统一坐标轴的学术风格：浅灰虚线网格 + 隐藏顶部和右侧边框。"""
     ax.grid(True, linestyle="--", linewidth=0.6, alpha=0.55, color="#CBD5E1")
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
 
 def make_fig5_ablation_arch(data):
-    """Fig 5: Architecture Ablation (RSSM vs Det-RNN vs Stoch-SSM) on MDP & POMDP."""
+    """图 5：架构消融实验（完整 RSSM vs 纯确定 Det-RNN vs 纯随机 Stoch-SSM），上排画回报，下排画 30 步开环误差。"""
     fig, axes = plt.subplots(2, 2, figsize=(10.2, 6.8), dpi=300)
     specs = [
         ("rssm", "完整 RSSM（确定性 $h_t$ + 随机 $z_t$）", COLORS["rssm"], "-", "o"),
@@ -124,7 +143,7 @@ def make_fig5_ablation_arch(data):
 
 
 def make_fig6_ablation_kl(data):
-    """Fig 6: KL Balancing alpha ablation on POMDP."""
+    """图 6：POMDP 环境下 KL 平衡系数 alpha ∈ {0.5, 0.8, 0.95} 消融（左：收敛曲线，右：负回报代价与 15 步 RMSE 双轴柱状图）。"""
     fig, axes = plt.subplots(1, 2, figsize=(10.2, 3.9), dpi=300)
     alphas = [
         ("0.5", "kl_pomdp_a0.5", "$\\alpha=0.5$（标准对称 KL）", "#D97706", "--", "s"),
@@ -184,7 +203,7 @@ def make_fig6_ablation_kl(data):
 
 
 def make_fig7_ablation_horizon(data):
-    """Fig 7: Imagination Horizon H in {5, 15, 30} on MDP."""
+    """图 7：MDP 环境下想象步长 Horizon H ∈ {5, 15, 30} 消融（左：学习曲线，右：性能与 CPU 耗时权衡）。"""
     fig, axes = plt.subplots(1, 2, figsize=(10.2, 3.9), dpi=300)
     hs = [
         ("5", "hor_mdp_H5", "$H=5$（短视野想象）", "#DC2626", "--", "s"),
@@ -236,7 +255,7 @@ def make_fig7_ablation_horizon(data):
 
 
 def make_fig8_rollout_compounding(data):
-    """Fig 8: 30-step open-loop trajectory visualization & compounding error."""
+    """图 8：30 步纯开环想象可视化（展示世界模型“蒙眼猜 30 步”的 cos/sin 轨迹、奖励预测一致性与复合误差增长）。"""
     item_mdp = data["arch_mdp_rssm_s0"]["rollout"]
     item_pomdp = data["arch_pomdp_rssm_s0"]["rollout"]
 
@@ -313,7 +332,7 @@ def make_fig8_rollout_compounding(data):
 
 
 def make_fig9_noise_robustness(data):
-    """Fig 9: Observation noise sensitivity (matched training vs zero-shot shift)."""
+    """图 9：POMDP 观测噪声敏感性分析（对比“同噪声下重新训练”与“训好模型直接零样本面对更强噪声”的表现）。"""
     sigs = [0.0, 0.05, 0.10, 0.20]
     matched_m, matched_s = [], []
     zshot_m, zshot_s = [], []
@@ -348,7 +367,7 @@ def make_fig9_noise_robustness(data):
 
 
 def make_fig10_baseline_comparison(data):
-    """Fig 10: Main Method Comparison (Dreamer-RSSM vs MLP-MBRL vs SAC vs PPO)."""
+    """图 10：主方法横向对比（Dreamer-RSSM vs MLP-MBRL vs SAC vs PPO），直观展示样本效率与 POMDP 记忆优势。"""
     fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.1), dpi=300)
     methods = [
         ("arch_{mode}_rssm", "Dreamer-RSSM（本文复现）", COLORS["rssm"], "-", "o", 2.4),
@@ -380,7 +399,7 @@ def make_fig10_baseline_comparison(data):
 
 
 def make_fig11_control_visualization(data):
-    """Fig 11: Control trajectory visualization (angle, angular velocity, torque, reward)."""
+    """图 11：倒立摆控制物理轨迹可视化（展示摆角 theta 如何从下垂甩起并稳在 0 rad、角速度、控制力矩与瞬时奖励演变）。"""
     t_mdp = data["arch_mdp_rssm_s0"]["sample_control_traj"]
     t_pomdp = data["arch_pomdp_rssm_s0"]["sample_control_traj"]
 

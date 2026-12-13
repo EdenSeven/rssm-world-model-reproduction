@@ -1,5 +1,14 @@
 """
-Verified GB/T 7714 bibliography for the RSSM World Model experimental reproduction paper.
+论文参考文献列表（严格遵循 GB/T 7714 国标引文格式）。
+
+【小白导读：如果以后想顺着读世界模型的经典论文，推荐按这里的前几篇顺序看】
+- [1] World Models (Ha & Schmidhuber, 2018)：世界模型开山之作，首次提出“在梦里进化控制策略”
+- [2] PlaNet (Hafner et al., 2019)：首次提出 RSSM（确定性 h_t + 随机 z_t）架构
+- [3] DreamerV1 (Hafner et al., 2020)：提出潜空间想象 Actor-Critic（本项目复现的核心底座）
+- [4] DreamerV2 (Hafner et al., 2021)：提出 KL Balancing（本项目采用的 KL 平衡技巧）
+- [5] DreamerV3 (Hafner et al., 2025, Nature)：跨领域通用世界模型
+- [16] PPO & [17] SAC：本项目的两大无模型强化学习基线论文
+- [19]-[26]：新一代 Transformer/扩散/JEPA 世界模型前沿进展（IRIS, DIAMOND, Genie, V-JEPA, DINO-WM）
 """
 
 REFERENCES = [

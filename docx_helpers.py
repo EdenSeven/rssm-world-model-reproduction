@@ -1,13 +1,10 @@
 """
-Clean python-docx helper utilities that strictly preserve the template styling of
-`/home/antigravity/学号+姓名.docx` (Graduate Course Paper format):
-- Cover page table (Table 0) preserved intact with title/date updated
-- Headers, footers, A4 page size, margins preserved via original sectPr
-- Heading styles (`2` = Paper Title, `3` = Chapter Heading, `4` = Section/Subsection Heading)
-- Normal body text (`1`): 宋体 + Times New Roman, 12pt, 20pt exact line spacing, 2-char first-line indent
-- Native Word academic three-line tables (三线表)
-- Centered high-DPI figures & equations with proper captions
-- GB/T 7714 reference paragraphs
+Word（.docx）学术排版辅助工具模块（基于 python-docx）。
+
+【模块作用】：
+负责克隆研究生课程论文模板 `template.docx` 的页面设置、页眉页脚、封面表格，
+并提供统一的标题、正文（宋体 + Times New Roman，小四 12pt，固定行距 20pt，首行缩进 2 字符）、
+居中高清插图与公式、标准学术三线表以及 GB/T 7714 悬挂缩进参考文献的写入函数。
 """
 
 from __future__ import annotations
@@ -24,6 +21,7 @@ from docx.shared import Inches, Pt, RGBColor
 
 
 def set_run_font(run, cn_font: str = "宋体", en_font: str = "Times New Roman", size_pt: float = 12.0, bold: bool = False, italic: bool = False, color: Optional[RGBColor] = None):
+    """同时设置 Word 文本片段（Run）的中文字体（eastAsia）与西文字体（ascii/hAnsi），防止中文回退成默认字体。"""
     run.font.name = en_font
     run.font.size = Pt(size_pt)
     run.bold = bold
@@ -43,9 +41,8 @@ def set_run_font(run, cn_font: str = "宋体", en_font: str = "Times New Roman",
 
 def init_from_template(template_path: str, paper_title: str, cover_date: str = "二○二六年 十二 月") -> Document:
     """
-    Load the graduate course paper template, update the cover table title & date,
-    and clear all body elements after the cover table while preserving sectPr
-    (headers, footers, margins, page size).
+    加载课程论文 Word 模板，自动更新封面表格中的论文题目和日期，
+    并清空封面之后的所有旧正文元素，同时完整保留页面属性 sectPr（页眉、页脚、页边距、A4 纸张）。
     """
     doc = Document(template_path)
 
@@ -88,6 +85,7 @@ def init_from_template(template_path: str, paper_title: str, cover_date: str = "
 
 
 def add_page_break(doc: Document):
+    """插入分页符（例如封面结束后另起一页开始正文）。"""
     p = doc.add_paragraph()
     p.paragraph_format.first_line_indent = Pt(0)
     p.paragraph_format.space_before = Pt(0)
@@ -97,6 +95,7 @@ def add_page_break(doc: Document):
 
 
 def add_paper_title(doc: Document, title: str):
+    """插入居中加粗的论文主标题（Heading 1，黑体三号 16pt）。"""
     p = doc.add_paragraph(style=doc.styles["Heading 1"])
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Pt(0)
@@ -108,6 +107,7 @@ def add_paper_title(doc: Document, title: str):
 
 
 def add_h2(doc: Document, text: str):
+    """插入一级章标题（Heading 2，黑体四号 14pt）。"""
     p = doc.add_paragraph(style=doc.styles["Heading 2"])
     p.paragraph_format.first_line_indent = Pt(0)
     p.paragraph_format.space_before = Pt(10)
@@ -118,6 +118,7 @@ def add_h2(doc: Document, text: str):
 
 
 def add_h3(doc: Document, text: str):
+    """插入二级节标题（Heading 3，黑体小四 12pt）。"""
     p = doc.add_paragraph(style=doc.styles["Heading 3"])
     p.paragraph_format.first_line_indent = Pt(0)
     p.paragraph_format.space_before = Pt(8)
@@ -128,6 +129,7 @@ def add_h3(doc: Document, text: str):
 
 
 def add_body_p(doc: Document, text: str, bold_prefix: Optional[str] = None, first_indent_pt: float = 24.0):
+    """插入标准正文段落（两端对齐、首行缩进 24pt 即 2 字符、行距 20pt；可选带加粗段首小标题 bold_prefix）。"""
     p = doc.add_paragraph(style=doc.styles["Normal"])
     p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p.paragraph_format.first_line_indent = Pt(first_indent_pt)
@@ -143,6 +145,7 @@ def add_body_p(doc: Document, text: str, bold_prefix: Optional[str] = None, firs
 
 
 def add_figure(doc: Document, img_path: str, caption: str, width_inches: float = 5.65):
+    """居中插入高清插图及下方五号（10.5pt）图题，并设置 keep_with_next 防止图片和图题跨页分离。"""
     assert os.path.exists(img_path), f"Missing figure: {img_path}"
     p_img = doc.add_paragraph()
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -163,6 +166,7 @@ def add_figure(doc: Document, img_path: str, caption: str, width_inches: float =
 
 
 def add_equation(doc: Document, eq_path: str, width_inches: float = 5.45):
+    """居中插入由 `render_equations.py` 渲染的高清 LaTeX 公式图片。"""
     assert os.path.exists(eq_path), f"Missing equation image: {eq_path}"
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -174,6 +178,7 @@ def add_equation(doc: Document, eq_path: str, width_inches: float = 5.45):
 
 
 def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
+    """底层 XML 操作：精确控制 Word 表格单元格四条边框的线型、粗细与颜色（用于构造三线表）。"""
     tcPr = cell._tc.get_or_add_tcPr()
     tcBorders = tcPr.find(qn("w:tcBorders"))
     if tcBorders is None:
@@ -193,12 +198,14 @@ def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
 
 
 def set_cell_shading(cell, fill_hex: str):
+    """底层 XML 操作：设置单元格背景填充色（如表头淡蓝底纹）。"""
     tcPr = cell._tc.get_or_add_tcPr()
     shd = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{fill_hex}"/>')
     tcPr.append(shd)
 
 
 def set_cell_margins(cell, top=70, bottom=70, left=90, right=90):
+    """底层 XML 操作：设置单元格上下左右内边距（单位 dxa），避免文字紧贴表格线。"""
     tcPr = cell._tc.get_or_add_tcPr()
     tcMar = OxmlElement("w:tcMar")
     for m, val in [("top", top), ("bottom", bottom), ("left", left), ("right", right)]:
@@ -217,7 +224,7 @@ def add_three_line_table(
     col_widths: Optional[List[float]] = None,
     bold_rows: Optional[List[int]] = None,
 ):
-    """Add an academic three-line table (三线表) with centered title above."""
+    """插入标准学术三线表（上方居中黑体表题 + 粗顶线/细栏目线/粗底线，无竖线；bold_rows 可高亮重点行）。"""
     p_cap = doc.add_paragraph()
     p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_cap.paragraph_format.first_line_indent = Pt(0)
@@ -312,6 +319,7 @@ def add_three_line_table(
 
 
 def add_reference(doc: Document, ref_text: str):
+    """插入单条参考文献段落（五号 10.5pt，左缩进 + 首行悬挂缩进，对齐编号 [1]..[32]）。"""
     p = doc.add_paragraph(style=doc.styles["Normal"])
     p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p.paragraph_format.left_indent = Pt(22)

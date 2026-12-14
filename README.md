@@ -6,17 +6,17 @@
 
 ```text
 rssm_world_model/
-├── envs.py                 # Pendulum-v1 (MDP) 与 POMDP-Pendulum（隐藏角速度 + 传感器/过程噪声）环境封装
-├── rssm.py                 # RSSM 世界模型核心实现（完整 RSSM / Det-RNN / Stoch-SSM 消融 + KL 平衡 + 潜空间想象 Actor-Critic）
-├── baselines.py            # 对比基线实现（SAC、PPO、单步前馈世界模型 MLP-MBRL）
-├── run_experiments.py      # 多随机种子实验调度主脚本（双核并行，自动保存全部 JSON 日志）
-├── plot_diagrams.py        # 生成架构与原理示意图（图 1–4，300 DPI）
-├── plot_results.py         # 基于真实实验结果 JSON 绘制实验曲线与可视化图（图 5–11，300 DPI）
-├── render_equations.py     # 渲染 STIX LaTeX 数学公式（式 (1)–(10)）
+├── envs.py                 # Pendulum-v1 (MDP) 与 POMDP-Pendulum (隐藏角速度 + 传感器/过程噪声) 环境封装
+├── rssm.py                 # RSSM 世界模型核心实现 (完整 RSSM / Det-RNN / Stoch-SSM 消融 + KL 平衡 + 潜空间想象 Actor-Critic)
+├── baselines.py            # 对比基线实现 (SAC, PPO, 单步前馈世界模型 MLP-MBRL)
+├── run_experiments.py      # 多随机种子实验调度主脚本 (双核并行, 自动保存全部 JSON 日志)
+├── plot_diagrams.py        # 生成架构与原理示意图 (图 1-4, 300 DPI)
+├── plot_results.py         # 基于真实实验结果 JSON 绘制实验曲线与可视化图 (图 5-11, 300 DPI)
+├── render_equations.py     # 渲染 STIX LaTeX 数学公式 (式 (1)-(10))
 ├── docx_helpers.py         # 严格保留研究生课程论文 Word 模板排版与三线表的工具函数
 ├── paper_refs.py           # GB/T 7714 格式参考文献列表
-├── build_paper.py          # 一键生成完整 Word 课程论文（.docx）
-├── figures/                # 生成的全部高清论文插图（图 1–11）
+├── build_paper.py          # 一键生成完整 Word 课程论文 (.docx)
+├── figures/                # 生成的全部高清论文插图 (图 1-11)
 ├── equations/              # 渲染的全部公式图片
 └── results/
     └── experiment_results.json  # 完整多随机种子实验日志与评估指标
@@ -25,10 +25,10 @@ rssm_world_model/
 ## 快速复现运行
 
 ```bash
-# 1. 运行完整多随机种子实验（CPU 约 10–15 分钟，结果保存至 results/experiment_results.json）
+# 1. 运行完整多随机种子实验 (CPU 约 10-15 分钟, 结果保存至 results/experiment_results.json)
 python3 run_experiments.py
 
-# 2. 绘制原理图、实验图与公式
+# 2. 绘制原理图, 实验图与公式
 python3 plot_diagrams.py
 python3 plot_results.py
 python3 render_equations.py

@@ -1,28 +1,25 @@
 """
-用于与 Dreamer-RSSM 世界模型进行横向对比的三大经典基线算法（Baselines）。
+用于与 DreamerV3 (Nature 2025) 世界模型进行横向对比的经典基线算法（Baselines）。
 
 ================================================================================
-【小白导读：为什么要对比这三个基线？它们和 RSSM 世界模型有什么区别？】
+【小白导读：为什么要对比这些基线？它们在 Scale-100x 和 POMDP 下会遇到什么瓶颈？】
 ================================================================================
-为了证明 RSSM 世界模型的优势，论文必须和不同类型的经典强化学习算法“同台竞技”：
+为了全面验证 DreamerV3 的三大优势（样本效率、POMDP 循环记忆、奖励尺度不变性），
+论文除了在 `run_experiments.py` 中直接对比前代 DreamerV2（连续高斯 + MSE + 无百分位归一化）外，
+本文件还实现了以下三大经典强化学习基线：
 
 1. SAC（Soft Actor-Critic，柔性演员-评论家）：
-   - 类型：无模型（Model-Free）、离线策略（Off-Policy）。
-   - 特点：不建世界模型，直接靠“双 Q 网络”给 (状态, 动作) 打分，同时最大化奖励和策略熵。
-   - 地位：连续控制领域公认最强的无模型基线之一，样本效率高，但依然没有“物理想象”和“记忆”。
-
+   - 无模型离策略最强代表。在普通 MDP 下表现不错，但缺乏循环记忆（POMDP 吃亏），
+     且固定温度系数 alpha=0.2 与固定 reward_scale=0.1 在 100 倍奖励尺度下会严重失衡。
 2. PPO（Proximal Policy Optimization，近端策略优化）：
-   - 类型：无模型（Model-Free）、在线策略（On-Policy）。
-   - 特点：每次收集完新数据更新完策略后，旧数据就扔掉不用了，配合截断（Clip）保证更新稳健。
-   - 地位：大名鼎鼎（ChatGPT RLHF 也用它），非常稳定，但在只有 11,000 步的小样本预算下
-     往往“吃不饱”，正好用来凸显世界模型的高样本效率！
-
+   - 无模型在线策略代表。需要大量交互样本，11,000 步预算下往往学不充分；
+     且同样缺乏对隐状态（隐藏角速度）的记忆能力。
 3. MLP-MBRL（单步前馈世界模型 + 观测空间想象 Actor-Critic）：
-   - 类型：有模型（Model-Based），但**没有循环记忆 h_t，也没有随机隐状态 z_t**。
-   - 特点：直接用普通全连接网络（MLP）在原始观测空间预测下一步增量 `o_{t+1} = o_t + f(o_t, a_t)`。
-   - 地位：在完全可观测的 MDP 下表现尚可，但在隐藏了角速度的 POMDP 下，因为既没有 GRU 记忆
-     又没有随机潜变量，单凭当前一帧画面根本猜不出下一帧往哪转，性能会断崖式下跌！
-     它和 RSSM 的对比最能说明“循环潜状态”的重要性。
+   - 有模型基线，但没有循环记忆 h_t、没有离散分类状态、也没有 Symlog/Two-Hot 分布回归，
+     在 POMDP 和 Scale-100x 下都会出现显著的误差放大与训练不稳定。
+
+注意：所有基线在训练时接收环境真实返回的奖励（含 Scale-100x 下放大 100 倍的奖励），
+而在计算评测得分时统一累加 `info["unscaled_reward"]`，保证跨基准评分尺度完全一致！
 """
 
 from __future__ import annotations
@@ -100,8 +97,8 @@ class SACAgent:
         self.tau = 0.005    # 目标 Q 网络的软更新速率（Polyak 平均）
         self.alpha = 0.2    # 熵温度系数：控制“追求探索随机性”的权重
 
-        # 策略网络（Actor）：直接输入原始观测 obs_dim（注意：没有世界模型潜状态）
-        self.actor = TanhActor(obs_dim, act_dim, hidden_dim, act_limit)
+        # 策略网络（Actor）：直接输入原始观测 obs_dim（关闭 RMSNorm 以匹配标准 SAC）
+        self.actor = TanhActor(obs_dim, act_dim, hidden_dim, act_limit, use_rmsnorm=False)
         # 双评论家网络（Twin Q）：输入 [obs, act]，输出 Q(s, a) 价值
         self.q1 = mlp(obs_dim + act_dim, 1, hidden_dim, layers=2)
         self.q2 = mlp(obs_dim + act_dim, 1, hidden_dim, layers=2)
@@ -179,8 +176,8 @@ class SACAgent:
                 act = self.rng.uniform(-self.act_limit, self.act_limit, size=(self.act_dim,)).astype(np.float32)
             else:
                 act = self.act(obs, deterministic=eval_mode)
-            next_obs, rew, done, _ = env.step(act)
-            ep_ret += rew
+            next_obs, rew, done, info = env.step(act)
+            ep_ret += float(info.get("unscaled_reward", rew))
             if not eval_mode:
                 # Pendulum-v1 只是时间步满 200 截断而非真正“死亡”，所以终端标志传 False 以正确引导价值
                 self.buffer.add(obs, act, rew, next_obs, False)
@@ -239,8 +236,8 @@ class PPOAgent:
             for _ in range(env.max_episode_steps):
                 mean = torch.tanh(self.policy_mean(torch.from_numpy(obs).unsqueeze(0))) * self.act_limit
                 act = np.clip(mean.squeeze(0).numpy(), -self.act_limit, self.act_limit)
-                obs, rew, done, _ = env.step(act)
-                ep_ret += rew
+                obs, rew, done, info = env.step(act)
+                ep_ret += float(info.get("unscaled_reward", rew))
                 if done:
                     break
             rets.append(ep_ret)
@@ -269,13 +266,13 @@ class PPOAgent:
                     logp = dist.log_prob(a_raw).sum(-1)
                     val = self.value_net(o_t).squeeze(-1)
                 act_exec = np.clip(a_raw.squeeze(0).numpy(), -self.act_limit, self.act_limit)
-                next_obs, rew, done, _ = env.step(act_exec)
+                next_obs, rew, done, info = env.step(act_exec)
                 e_obs.append(obs)
                 e_act.append(a_raw.squeeze(0).numpy())
                 e_logp.append(logp.item())
-                e_rew.append(rew * 0.1)  # 同样缩放奖励 0.1
+                e_rew.append(rew * 0.1)  # 固定缩放系数（在 scale100 下会放大 100 倍）
                 e_val.append(val.item())
-                ep_ret += rew
+                ep_ret += float(info.get("unscaled_reward", rew))
                 obs = next_obs
                 if done:
                     break
@@ -375,7 +372,7 @@ class FeedforwardMBRLAgent:
         # 奖励网络：预测单步缩放奖励
         self.rew_net = mlp(obs_dim + act_dim, 1, hidden_dim, layers=2)
         # Actor 和 Critic 直接工作在原始观测空间 obs_dim 上
-        self.actor = TanhActor(obs_dim, act_dim, hidden_dim, act_limit)
+        self.actor = TanhActor(obs_dim, act_dim, hidden_dim, act_limit, use_rmsnorm=False)
         self.critic = mlp(obs_dim, 1, hidden_dim, layers=2)
         self.target_critic = copy.deepcopy(self.critic)
 
@@ -486,8 +483,8 @@ class FeedforwardMBRLAgent:
                         -self.act_limit,
                         self.act_limit,
                     )
-            next_obs, rew, done, _ = env.step(act)
-            ep_ret += rew
+            next_obs, rew, done, info = env.step(act)
+            ep_ret += float(info.get("unscaled_reward", rew))
             if not eval_mode:
                 self.buffer.add(obs, act, rew, next_obs, False)
             obs = next_obs

@@ -14,10 +14,12 @@ from typing import List, Optional
 
 from docx import Document
 from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Pt, RGBColor
+import lxml.etree as ET
+import latex2mathml.converter
 
 
 def set_run_font(run, cn_font: str = "宋体", en_font: str = "Times New Roman", size_pt: float = 12.0, bold: bool = False, italic: bool = False, color: Optional[RGBColor] = None):
@@ -150,6 +152,7 @@ def add_figure(doc: Document, img_path: str, caption: str, width_inches: float =
     p_img = doc.add_paragraph()
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_img.paragraph_format.first_line_indent = Pt(0)
+    p_img.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
     p_img.paragraph_format.space_before = Pt(6)
     p_img.paragraph_format.space_after = Pt(2)
     p_img.paragraph_format.keep_with_next = True
@@ -159,6 +162,7 @@ def add_figure(doc: Document, img_path: str, caption: str, width_inches: float =
     p_cap = doc.add_paragraph()
     p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_cap.paragraph_format.first_line_indent = Pt(0)
+    p_cap.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
     p_cap.paragraph_format.space_before = Pt(2)
     p_cap.paragraph_format.space_after = Pt(8)
     rc = p_cap.add_run(caption)
@@ -171,10 +175,94 @@ def add_equation(doc: Document, eq_path: str, width_inches: float = 5.45):
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Pt(0)
+    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
     p.paragraph_format.space_before = Pt(4)
     p.paragraph_format.space_after = Pt(4)
     run = p.add_run()
     run.add_picture(eq_path, width=Inches(width_inches))
+
+
+_MML2OMML_XSLT = None
+_OMML_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+
+
+def _get_mml2omml_xslt():
+    """加载并缓存 Microsoft Office 自带的 MathML -> OMML 转换样式表。"""
+    global _MML2OMML_XSLT
+    if _MML2OMML_XSLT is not None:
+        return _MML2OMML_XSLT
+    candidates = [
+        r"C:\Program Files\Microsoft Office\root\Office16\MML2OMML.XSL",
+        r"C:\Program Files (x86)\Microsoft Office\root\Office16\MML2OMML.XSL",
+        r"C:\Program Files\Microsoft Office\Office16\MML2OMML.XSL",
+        r"C:\Program Files (x86)\Microsoft Office\Office16\MML2OMML.XSL",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            _MML2OMML_XSLT = ET.XSLT(ET.parse(path))
+            return _MML2OMML_XSLT
+    raise FileNotFoundError("未找到 Microsoft Office 的 MML2OMML.XSL，无法转换原生公式。")
+
+
+def add_omml_equation(doc: Document, latex_str: str, eq_num: str = "", content_width_in: float = 5.77):
+    """将 LaTeX 公式转为 Word 原生可编辑 OMML 公式（居中显示 + 右侧编号对齐）。"""
+    raw_tex = latex_str.strip().strip("$").strip()
+    mml = latex2mathml.converter.convert(raw_tex)
+    omath = _get_mml2omml_xslt()(ET.fromstring(mml.encode("utf-8"))).getroot()
+
+    omath_para = ET.Element(f"{{{_OMML_NS}}}oMathPara", nsmap={"m": _OMML_NS})
+    omath_para_pr = ET.SubElement(omath_para, f"{{{_OMML_NS}}}oMathParaPr")
+    jc = ET.SubElement(omath_para_pr, f"{{{_OMML_NS}}}jc")
+    jc.set(f"{{{_OMML_NS}}}val", "center")
+    omath_para.append(omath)
+
+    if not eq_num:
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.first_line_indent = Pt(0)
+        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+        p.paragraph_format.space_before = Pt(4)
+        p.paragraph_format.space_after = Pt(4)
+        p._p.append(omath_para)
+        return
+
+    side_w = 0.56
+    mid_w = max(content_width_in - 2 * side_w, 3.5)
+    col_widths = [side_w, mid_w, side_w]
+
+    tbl = doc.add_table(rows=1, cols=3)
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tbl.autofit = False
+    tblPr = tbl._tbl.tblPr
+    tblBorders = parse_xml(
+        f'<w:tblBorders {nsdecls("w")}>'
+        '<w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/>'
+        '<w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>'
+        '</w:tblBorders>'
+    )
+    old_b = tblPr.find(qn("w:tblBorders"))
+    if old_b is not None:
+        tblPr.remove(old_b)
+    tblPr.append(tblBorders)
+
+    row = tbl.rows[0]
+    for idx, w in enumerate(col_widths):
+        cell = row.cells[idx]
+        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        cell.width = Inches(w)
+        set_cell_margins(cell, top=40, bottom=40, left=0, right=0)
+        p = cell.paragraphs[0]
+        p.paragraph_format.first_line_indent = Pt(0)
+        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        if idx == 1:
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p._p.append(omath_para)
+        elif idx == 2:
+            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            r = p.add_run(eq_num)
+            set_run_font(r, cn_font="宋体", en_font="Times New Roman", size_pt=12.0, bold=False)
 
 
 def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):

@@ -1,12 +1,11 @@
 """
-论文原理与架构示意图绘制脚本（自动生成 图 1 ~ 图 4，300 DPI 高清 PNG）。
+DreamerV3 (Nature 2025) 论文原理与架构示意图绘制脚本（图 1 ~ 图 4，300 DPI 高清 PNG）。
 
-【小白导读：这 4 张原理图是理解世界模型的最佳路线图！】
-本脚本用 Matplotlib 矢量绘图原生绘制论文前几章的 4 张概念/架构图，输出到 `figures/` 目录：
-- 图 1 (`fig1_world_model_evolution.png`)：世界模型四大演进范式时间线（V-M-C -> RSSM -> Transformer/Diffusion -> JEPA）；
-- 图 2 (`fig2_pgm_comparison.png`)：概率图模型对比（纯确定 Det-RNN vs 纯随机 Stoch-SSM vs 完整 RSSM）；
-- 图 3 (`fig3_rssm_architecture.png`)：Dreamer-RSSM 完整双模块架构图（左：闭环滤波学世界模型；右：潜空间做梦学策略）；
-- 图 4 (`fig4_imagination_rollout.png`)：潜空间 H 步开环想象与解析梯度反传示意图（红色虚线展示梯度如何穿过冻结的世界模型）。
+【小白导读：这 4 张图直观解释了 DreamerV3 的全部核心设计】
+- 图 1 (`fig1_world_model_evolution.png`)：世界模型演进四大阶段时间线，突出 DreamerV3 (Nature 2025) 统一稳健范式；
+- 图 2 (`fig2_dreamerv3_latent_compare.png`)：从 DreamerV1/V2 连续高斯潜状态升级为 DreamerV3 Unimix 离散分类 + 直通梯度；
+- 图 3 (`fig3_dreamerv3_architecture.png`)：DreamerV3 完整双模块架构图（Symlog 编码、GRU+8x8 Unimix、Two-Hot 预测、百分位归一化 AC）；
+- 图 4 (`fig4_symlog_twohot_mechanism.png`)：Symlog 压缩 + Two-Hot 线性插值分桶 + 5%–95% 百分位归一化的可视化原理图。
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ import matplotlib.patches as mpatches
 from matplotlib.patches import FancyBboxPatch, Circle, FancyArrowPatch
 import numpy as np
 
-# Configure crisp cross-platform Chinese + English academic typography
 plt.rcParams["font.sans-serif"] = [
     "Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC", "Heiti TC", "WenQuanYi Micro Hei", "DejaVu Sans"
 ]
@@ -32,7 +30,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def draw_box(ax, x, y, w, h, text, fc="#EEF4FB", ec="#2B5C8F", lw=1.6, fontsize=9.5, bold=False, tc="#1A2530", subtext=None):
-    """辅助绘图函数：在坐标 (x, y) 绘制带圆角阴影风格的流程图方框，支持主标题 + 副标题两行文字。"""
+    """辅助函数：绘制圆角框并居中排版主副两行文字。"""
     box = FancyBboxPatch(
         (x, y), w, h,
         boxstyle="round,pad=0.02,rounding_size=0.06",
@@ -43,14 +41,14 @@ def draw_box(ax, x, y, w, h, text, fc="#EEF4FB", ec="#2B5C8F", lw=1.6, fontsize=
         ax.text(x + w / 2, y + h * 0.65, text, ha="center", va="center",
                 fontsize=fontsize, fontweight="bold" if bold else "normal", color=tc, zorder=4)
         ax.text(x + w / 2, y + h * 0.28, subtext, ha="center", va="center",
-                fontsize=fontsize - 1.5, color="#4A5568", zorder=4)
+                fontsize=fontsize - 1.4, color="#4A5568", zorder=4)
     else:
         ax.text(x + w / 2, y + h / 2, text, ha="center", va="center",
                 fontsize=fontsize, fontweight="bold" if bold else "normal", color=tc, zorder=4)
 
 
-def draw_arrow(ax, x1, y1, x2, y2, color="#2D3748", lw=1.5, style="-|>", ls="-", rad=0.0, label=None, lx=0, ly=0, lsize=8.5):
-    """辅助绘图函数：绘制从 (x1, y1) 到 (x2, y2) 的直线或弧线箭头（rad 控制弯曲度），可选带白底标签。"""
+def draw_arrow(ax, x1, y1, x2, y2, color="#2D3748", lw=1.5, style="-|>", ls="-", rad=0.0, label=None, lx=0, ly=0, lsize=8.3):
+    """辅助函数：绘制带可选文字标签的直/弧线箭头。"""
     arr = FancyArrowPatch(
         (x1, y1), (x2, y2),
         arrowstyle=style, mutation_scale=12,
@@ -61,70 +59,64 @@ def draw_arrow(ax, x1, y1, x2, y2, color="#2D3748", lw=1.5, style="-|>", ls="-",
     if label:
         ax.text((x1 + x2) / 2 + lx, (y1 + y2) / 2 + ly, label,
                 ha="center", va="center", fontsize=lsize, color=color,
-                bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.85), zorder=6)
+                bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.88), zorder=6)
 
 
 def make_fig1_taxonomy():
-    """图 1：世界模型技术演进四大范式时间线（从 2018 经典 V-M-C 到如今的 V-JEPA / DINO-WM）。"""
+    """图 1：世界模型技术演进时间线（突出 2025 年 Nature 正刊 DreamerV3）。"""
     fig, ax = plt.subplots(figsize=(10.5, 4.6), dpi=300)
     ax.set_xlim(0, 10.5)
     ax.set_ylim(0, 4.6)
     ax.axis("off")
 
-    # Timeline bar
     ax.plot([0.6, 9.9], [3.85, 3.85], color="#2B5C8F", lw=2.5, zorder=2)
     ax.annotate("", xy=(10.15, 3.85), xytext=(9.85, 3.85),
                 arrowprops=dict(arrowstyle="-|>", color="#2B5C8F", lw=2.5))
 
     stages = [
         {
-            "x": 0.35, "year": "2018", "title": "第一阶段：经典 V-M-C 范式",
-            "rep": "World Models (Ha & Schmidhuber)",
-            "arch": "VAE 压缩 + MDN-RNN 预测\n+ CMA-ES 梦境进化控制",
-            "feat": "首次实现完全在梦境中训练策略\n结构直观，但分阶段训练易脱节",
+            "x": 0.35, "year": "2018–2021", "title": "第一阶段：早期连续 RSSM",
+            "rep": "World Models / PlaNet / DreamerV1",
+            "arch": "确定性 GRU + 高斯潜状态\nMSE 回归 + 需针对任务调参",
+            "feat": "奠定潜空间做梦范式\n但对奖励尺度与噪声极敏感",
             "fc": "#EDF2F7", "ec": "#4A5568", "badge": "#4A5568"
         },
         {
-            "x": 2.85, "year": "2019–2023", "title": "第二阶段：潜在动力学 RSSM ★",
-            "rep": "PlaNet / DreamerV1–V3 (本文复现)",
-            "arch": "确定性 GRU + 随机潜状态 z\nKL平衡 + 潜空间梯度反传 AC",
-            "feat": "样本效率极高，端到端协同优化\n强化学习与控制领域的黄金基准",
+            "x": 2.85, "year": "2023–2025 ★", "title": "第二阶段：尺度不变 DreamerV3",
+            "rep": "DreamerV3 (Nature 2025 本文复现)",
+            "arch": "Unimix 离散状态 + Two-Hot\nSymlog + 5%–95% 百分位归一化",
+            "feat": "一套固定超参数通吃多域任务\n对奖励尺度与 POMDP 极鲁棒",
             "fc": "#EBF4FF", "ec": "#1E5AA8", "badge": "#1E5AA8"
         },
         {
-            "x": 5.35, "year": "2022–2024", "title": "第三阶段：序列/扩散生成派",
-            "rep": "IRIS / DIAMOND / Genie",
-            "arch": "离散 Token 自回归 Transformer\n或条件扩散模型逐帧去噪生成",
-            "feat": "高保真视觉细节与长程记忆\n但采样延迟与训练算力开销高",
+            "x": 5.35, "year": "2024–2025", "title": "第三阶段：扩散与交互生成",
+            "rep": "DIAMOND (NeurIPS 24) / Genie",
+            "arch": "EDM 扩散逐帧去噪生成\n或时空视频 Transformer 自回归",
+            "feat": "高保真视觉细节与物理规律\n但多步去噪采样算力开销大",
             "fc": "#FFF5EB", "ec": "#C05621", "badge": "#C05621"
         },
         {
-            "x": 7.85, "year": "2024–至今", "title": "第四阶段：抽象表征与物理预测",
-            "rep": "V-JEPA / DINO-WM / TD-MPC2",
-            "arch": "舍弃像素重建解码器\n在高层抽象特征空间预测未来",
-            "feat": "免受无关背景像素干扰\n轻量化规划，契合具身智能前沿",
+            "x": 7.85, "year": "2024–2026", "title": "第四阶段：无解码器抽象规划",
+            "rep": "TD-MPC2 / V-JEPA / DINO-WM",
+            "arch": "舍弃像素重建，SimNorm + TwoHot\n在预训练视觉特征空间规划",
+            "feat": "抗无关背景干扰、可扩至大参数\n代表具身智能世界模型前沿",
             "fc": "#EDFBF3", "ec": "#276749", "badge": "#276749"
         },
     ]
 
     for s in stages:
         cx = s["x"] + 1.1
-        # Timeline node
         ax.scatter([cx], [3.85], s=110, color=s["badge"], edgecolor="white", linewidth=2, zorder=5)
         ax.text(cx, 4.18, s["year"], ha="center", va="center", fontsize=10, fontweight="bold", color=s["badge"])
 
-        # Card
-        w = 2.25
-        h = 3.15
-        y = 0.3
-        lw = 2.4 if "★" in s["title"] else 1.5
+        w, h, y = 2.25, 3.15, 0.3
+        lw = 2.4 if "★" in s["year"] else 1.5
         card = FancyBboxPatch(
             (s["x"], y), w, h,
             boxstyle="round,pad=0.02,rounding_size=0.08",
             facecolor=s["fc"], edgecolor=s["ec"], linewidth=lw, zorder=2
         )
         ax.add_patch(card)
-        # Header band
         band = FancyBboxPatch(
             (s["x"], y + h - 0.55), w, 0.55,
             boxstyle="round,pad=0.02,rounding_size=0.08",
@@ -132,19 +124,17 @@ def make_fig1_taxonomy():
         )
         ax.add_patch(band)
         ax.text(cx, y + h - 0.27, s["title"], ha="center", va="center",
-                fontsize=8.6, fontweight="bold", color="white", zorder=4)
-
+                fontsize=8.5, fontweight="bold", color="white", zorder=4)
         ax.text(cx, y + h - 0.88, s["rep"], ha="center", va="center",
-                fontsize=8.1, fontweight="bold", color=s["ec"], zorder=4)
+                fontsize=8.0, fontweight="bold", color=s["ec"], zorder=4)
         ax.plot([s["x"] + 0.15, s["x"] + w - 0.15], [y + h - 1.15, y + h - 1.15],
                 color=s["ec"], lw=0.7, alpha=0.4, zorder=3)
         ax.text(cx, y + h - 1.62, "核心机制：\n" + s["arch"], ha="center", va="center",
-                fontsize=7.9, color="#1A202C", linespacing=1.35, zorder=4)
+                fontsize=7.8, color="#1A202C", linespacing=1.35, zorder=4)
         ax.plot([s["x"] + 0.15, s["x"] + w - 0.15], [y + h - 2.12, y + h - 2.12],
                 color=s["ec"], lw=0.7, alpha=0.4, zorder=3)
-        ax.text(cx, y + 0.52, "特点与权衡：\n" + s["feat"], ha="center", va="center",
+        ax.text(cx, y + 0.52, "特点与局限：\n" + s["feat"], ha="center", va="center",
                 fontsize=7.8, color="#2D3748", linespacing=1.35, zorder=4)
-
         draw_arrow(ax, cx, 3.72, cx, y + h + 0.03, color=s["badge"], lw=1.4)
 
     plt.tight_layout(pad=0.2)
@@ -152,235 +142,183 @@ def make_fig1_taxonomy():
     plt.close()
 
 
-def make_fig2_pgm_comparison():
-    """图 2：三种状态空间模型的概率图结构对比（方块代表确定性记忆 h_t，圆圈代表随机隐变量 z_t）。"""
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.3), dpi=300)
-    titles = [
-        "(a) 纯确定性递归模型 (Det-RNN)",
-        "(b) 纯随机状态空间模型 (Stoch-SSM)",
-        "(c) 循环状态空间模型 (RSSM，本文复现)",
-    ]
+def make_fig2_latent_comparison():
+    """图 2：DreamerV1/V2 连续高斯潜状态 vs DreamerV3 Unimix 离散分类潜状态结构对比。"""
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.6), dpi=300)
 
-    for idx, ax in enumerate(axes):
-        ax.set_xlim(0, 4.2)
-        ax.set_ylim(0, 3.5)
-        ax.axis("off")
-        ax.set_title(titles[idx], fontsize=9.8, fontweight="bold", color="#1A2530", pad=6)
+    # Left: DreamerV1/V2 Continuous Gaussian RSSM
+    ax = axes[0]
+    ax.set_xlim(0, 5.2)
+    ax.set_ylim(0, 3.6)
+    ax.axis("off")
+    ax.set_title("(a) 前代 DreamerV1/V2：连续高斯潜状态 RSSM", fontsize=9.8, fontweight="bold", color="#334155")
 
-        xs = [0.85, 2.1, 3.35]
-        for t_i, x in enumerate(xs):
-            t_lbl = ["t-1", "t", "t+1"][t_i]
-            # Action node at bottom
-            if t_i < 2:
-                ax.text(x + 0.62, 0.38, f"$a_{{{t_lbl}}}$", ha="center", va="center",
-                        fontsize=9, bbox=dict(boxstyle="round,pad=0.2", fc="#FFF5EB", ec="#C05621", lw=1.2))
-            # Obs node at top
-            obs_c = Circle((x, 3.0), 0.27, fc="#EDF2F7", ec="#4A5568", lw=1.4, zorder=3)
-            ax.add_patch(obs_c)
-            ax.text(x, 3.0, f"$o_{{{t_lbl}}}$", ha="center", va="center", fontsize=9, zorder=4)
+    draw_box(ax, 0.25, 1.45, 1.25, 0.72, "GRU 状态", subtext="$h_t$ (无归一化)", fc="#E2E8F0", ec="#475569", fontsize=8.6)
+    draw_box(ax, 1.85, 2.25, 1.45, 0.72, "对角高斯分布", subtext="$\\mu_t, \\sigma_t \\in \\mathbb{R}^d$", fc="#FEF3C7", ec="#B45309", fontsize=8.5)
+    draw_box(ax, 1.85, 0.55, 1.45, 0.72, "重参数化采样", subtext="$z_t = \\mu_t + \\sigma_t \\odot \\epsilon$", fc="#FCE7F3", ec="#BE185D", fontsize=8.4)
+    draw_box(ax, 3.65, 1.45, 1.3, 0.72, "标量 MSE 预测", subtext="受奖励尺度剧烈影响", fc="#FEE2E2", ec="#DC2626", fontsize=8.4)
+    draw_arrow(ax, 1.52, 1.95, 1.83, 2.55, color="#475569")
+    draw_arrow(ax, 2.57, 2.23, 2.57, 1.29, color="#BE185D")
+    draw_arrow(ax, 3.32, 0.92, 3.63, 1.65, color="#DC2626")
+    draw_arrow(ax, 1.52, 1.75, 3.63, 1.75, color="#475569", ls="--")
+    ax.text(2.6, 0.16, "缺陷：高斯方差易坍塌；单模态难以表达跳变；MSE 梯度随奖励尺度爆炸",
+            ha="center", va="center", fontsize=7.8, color="#991B1B")
 
-            if idx == 0:
-                # Det-RNN: only square deterministic nodes h_t
-                box = FancyBboxPatch((x - 0.27, 1.45), 0.54, 0.54,
-                                     boxstyle="square,pad=0.0", fc="#DBEAFE", ec="#1D4ED8", lw=1.6, zorder=3)
-                ax.add_patch(box)
-                ax.text(x, 1.72, f"$h_{{{t_lbl}}}$", ha="center", va="center", fontsize=9.5, fontweight="bold", zorder=4)
-                draw_arrow(ax, x, 2.02, x, 2.71, color="#2D3748", lw=1.3)
-                if t_i < 2:
-                    draw_arrow(ax, x + 0.30, 1.72, xs[t_i + 1] - 0.30, 1.72, color="#1D4ED8", lw=1.8)
-                    draw_arrow(ax, x + 0.62, 0.62, xs[t_i + 1] - 0.12, 1.43, color="#C05621", lw=1.2)
-            elif idx == 1:
-                # Stoch-SSM: only circular stochastic nodes z_t
-                c = Circle((x, 1.72), 0.29, fc="#FCE7F3", ec="#BE185D", lw=1.6, zorder=3)
-                ax.add_patch(c)
-                ax.text(x, 1.72, f"$z_{{{t_lbl}}}$", ha="center", va="center", fontsize=9.5, fontweight="bold", zorder=4)
-                draw_arrow(ax, x, 2.04, x, 2.71, color="#2D3748", lw=1.3)
-                if t_i < 2:
-                    draw_arrow(ax, x + 0.32, 1.72, xs[t_i + 1] - 0.32, 1.72, color="#BE185D", lw=1.6, ls="--")
-                    draw_arrow(ax, x + 0.62, 0.62, xs[t_i + 1] - 0.12, 1.42, color="#C05621", lw=1.2)
-            else:
-                # RSSM: square h_t (y=1.15) + circle z_t (y=2.05)
-                box = FancyBboxPatch((x - 0.24, 0.96), 0.48, 0.44,
-                                     boxstyle="square,pad=0.0", fc="#DBEAFE", ec="#1D4ED8", lw=1.6, zorder=3)
-                ax.add_patch(box)
-                ax.text(x, 1.18, f"$h_{{{t_lbl}}}$", ha="center", va="center", fontsize=9, fontweight="bold", zorder=4)
+    # Right: DreamerV3 Unimix Discrete Categorical + Straight-Through
+    ax = axes[1]
+    ax.set_xlim(0, 5.2)
+    ax.set_ylim(0, 3.6)
+    ax.axis("off")
+    ax.set_title("(b) DreamerV3 (Nature 2025)：Unimix 离散分类 + 直通梯度", fontsize=9.8, fontweight="bold", color="#1E3A8A")
 
-                c = Circle((x, 2.08), 0.25, fc="#FCE7F3", ec="#BE185D", lw=1.6, zorder=3)
-                ax.add_patch(c)
-                ax.text(x, 2.08, f"$z_{{{t_lbl}}}$", ha="center", va="center", fontsize=9, fontweight="bold", zorder=4)
+    draw_box(ax, 0.25, 1.45, 1.25, 0.72, "RMSNorm+GRU", subtext="$h_t$ (激活稳健)", fc="#DBEAFE", ec="#1D4ED8", bold=True, fontsize=8.6)
+    draw_box(ax, 1.82, 2.25, 1.55, 0.72, "8×8 Unimix 分类", subtext="$(1-\\epsilon)\\mathrm{softmax}+\\frac{\\epsilon}{8}$", fc="#DCFCE7", ec="#15803D", bold=True, fontsize=8.3)
+    draw_box(ax, 1.82, 0.55, 1.55, 0.72, "直通梯度 One-Hot", subtext="$z_t = \\mathrm{oh} + p - \\mathrm{sg}(p)$", fc="#EDE9FE", ec="#6D28D9", bold=True, fontsize=8.3)
+    draw_box(ax, 3.68, 1.45, 1.32, 0.72, "Two-Hot 分布头", subtext="交叉熵 · 尺度不变", fc="#E0F2FE", ec="#0369A1", bold=True, fontsize=8.4)
+    draw_arrow(ax, 1.52, 1.95, 1.80, 2.55, color="#1D4ED8")
+    draw_arrow(ax, 2.59, 2.23, 2.59, 1.29, color="#6D28D9")
+    draw_arrow(ax, 3.39, 0.92, 3.66, 1.65, color="#0369A1")
+    draw_arrow(ax, 1.52, 1.75, 3.66, 1.75, color="#1D4ED8", ls="--")
+    ax.text(2.6, 0.16, "优势：多组稀疏编码表达力强；1% 混合防零概率；Free Bits + 非对称 KL",
+            ha="center", va="center", fontsize=7.8, color="#1E40AF")
 
-                # h -> z (prior), z -> o, h -> o (curved)
-                draw_arrow(ax, x, 1.43, x, 1.81, color="#BE185D", lw=1.3, ls="--")
-                draw_arrow(ax, x, 2.35, x, 2.71, color="#2D3748", lw=1.3)
-                draw_arrow(ax, x - 0.22, 1.38, x - 0.22, 2.75, color="#1D4ED8", lw=1.0, rad=-0.22)
-                if t_i < 2:
-                    # h_{t-1} -> h_t (deterministic path)
-                    draw_arrow(ax, x + 0.26, 1.18, xs[t_i + 1] - 0.26, 1.18, color="#1D4ED8", lw=1.8)
-                    # z_{t-1} -> h_t
-                    draw_arrow(ax, x + 0.22, 1.94, xs[t_i + 1] - 0.22, 1.35, color="#7C3AED", lw=1.3)
-                    # a_{t-1} -> h_t
-                    draw_arrow(ax, x + 0.62, 0.58, xs[t_i + 1] - 0.08, 0.94, color="#C05621", lw=1.2)
-
-    # Legend strip at bottom
-    handles = [
-        mpatches.Patch(fc="#DBEAFE", ec="#1D4ED8", label="确定性循环状态 $h_t$（长程记忆）"),
-        mpatches.Patch(fc="#FCE7F3", ec="#BE185D", label="随机潜在状态 $z_t$（不确定性建模）"),
-        mpatches.Patch(fc="#EDF2F7", ec="#4A5568", label="环境观测 $o_t$"),
-        mpatches.Patch(fc="#FFF5EB", ec="#C05621", label="控制动作 $a_t$"),
-    ]
-    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, -0.02))
-    plt.tight_layout(rect=[0, 0.07, 1, 1])
-    plt.savefig(os.path.join(OUT_DIR, "fig2_pgm_comparison.png"), dpi=300, bbox_inches="tight")
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUT_DIR, "fig2_dreamerv3_latent_compare.png"), dpi=300, bbox_inches="tight")
     plt.close()
 
 
-def make_fig3_rssm_architecture():
-    """图 3：Dreamer-RSSM 完整双模块架构（左半：闭环滤波与 KL 平衡；右半：冻结先验做梦与 Actor-Critic 优化）。"""
-    fig, ax = plt.subplots(figsize=(10.5, 4.8), dpi=300)
-    ax.set_xlim(0, 10.5)
-    ax.set_ylim(0, 4.8)
+def make_fig3_dreamerv3_architecture():
+    """图 3：DreamerV3 (Nature 2025) 完整双模块架构图。"""
+    fig, ax = plt.subplots(figsize=(10.6, 4.9), dpi=300)
+    ax.set_xlim(0, 10.6)
+    ax.set_ylim(0, 4.9)
     ax.axis("off")
 
-    # Left panel: World Model Learning (Closed-loop Posterior Filtering)
-    bg1 = FancyBboxPatch((0.15, 0.2), 5.95, 4.4, boxstyle="round,pad=0.04,rounding_size=0.1",
+    # Left panel: World Model Learning
+    bg1 = FancyBboxPatch((0.15, 0.2), 6.0, 4.5, boxstyle="round,pad=0.04,rounding_size=0.1",
                          fc="#F8FAFC", ec="#94A3B8", lw=1.2, ls="--", zorder=1)
     ax.add_patch(bg1)
-    ax.text(3.12, 4.4, "模块一：RSSM 世界模型表示与动力学学习（闭环滤波）",
-            ha="center", va="center", fontsize=10, fontweight="bold", color="#1E3A8A")
+    ax.text(3.15, 4.48, "模块一：DreamerV3 离散 RSSM 世界模型学习（闭环滤波）",
+            ha="center", va="center", fontsize=9.8, fontweight="bold", color="#1E3A8A")
 
-    # Inputs
-    draw_box(ax, 0.35, 2.8, 1.15, 0.65, "上一步状态", subtext="$(h_{t-1}, z_{t-1})$", fc="#EDF2F7", ec="#4A5568", fontsize=8.8)
-    draw_box(ax, 0.35, 1.75, 1.15, 0.6, "历史动作", subtext="$a_{t-1}$", fc="#FFF5EB", ec="#C05621", fontsize=8.8)
-    draw_box(ax, 0.35, 0.55, 1.15, 0.65, "真实观测", subtext="$o_t$", fc="#EDFBF3", ec="#276749", fontsize=8.8)
+    draw_box(ax, 0.35, 2.85, 1.15, 0.65, "上一步潜状态", subtext="$(h_{t-1}, z_{t-1})$", fc="#EDF2F7", ec="#4A5568", fontsize=8.6)
+    draw_box(ax, 0.35, 1.80, 1.15, 0.60, "历史动作", subtext="$a_{t-1}$", fc="#FFF5EB", ec="#C05621", fontsize=8.6)
+    draw_box(ax, 0.35, 0.55, 1.15, 0.70, "Symlog 编码", subtext="$\\mathrm{symlog}(o_t)$", fc="#DCFCE7", ec="#15803D", fontsize=8.5)
 
-    # GRU & Encoder
-    draw_box(ax, 1.95, 2.25, 1.35, 0.9, "确定性递归单元", subtext="GRU: $h_t = f_\\theta(\\cdot)$", fc="#DBEAFE", ec="#1D4ED8", bold=True, fontsize=8.8)
-    draw_box(ax, 1.95, 0.55, 1.35, 0.65, "观测编码器", subtext="MLP: $e_t = \\mathrm{Enc}(o_t)$", fc="#DCFCE7", ec="#15803D", fontsize=8.6)
+    draw_box(ax, 1.92, 2.28, 1.38, 0.88, "GRU 循环记忆", subtext="RMSNorm+SiLU", fc="#DBEAFE", ec="#1D4ED8", bold=True, fontsize=8.5)
+    draw_box(ax, 1.92, 0.55, 1.38, 0.70, "特征编码器", subtext="$e_t=\\mathrm{Enc}(\\mathrm{sym}(o_t))$", fc="#DCFCE7", ec="#15803D", fontsize=8.3)
 
-    # Prior & Posterior
-    draw_box(ax, 3.75, 3.25, 1.95, 0.72, "转移先验网络", subtext="$p_\\theta(z_t \\mid h_t)$", fc="#FEF3C7", ec="#B45309", bold=True, fontsize=8.8)
-    draw_box(ax, 3.75, 1.45, 1.95, 0.72, "表示后验网络", subtext="$q_\\theta(z_t \\mid h_t, e_t)$", fc="#FCE7F3", ec="#BE185D", bold=True, fontsize=8.8)
+    draw_box(ax, 3.72, 3.30, 2.15, 0.72, "动力学先验（1% Unimix）", subtext="$p_\\theta(z_t \\mid h_t)$ (8×8 离散)", fc="#FEF3C7", ec="#B45309", bold=True, fontsize=8.4)
+    draw_box(ax, 3.72, 1.50, 2.15, 0.72, "表征后验（直通梯度）", subtext="$q_\\theta(z_t \\mid h_t, e_t)$", fc="#FCE7F3", ec="#BE185D", bold=True, fontsize=8.4)
+    draw_box(ax, 3.74, 2.52, 2.11, 0.46, "Free Bits(1.0) + 非对称 KL (1.0:0.1)", fc="#FFF1F2", ec="#E11D48", lw=1.2, fontsize=7.6, tc="#9F1239")
+    draw_box(ax, 3.72, 0.38, 2.22, 0.76, "Symlog 解码 & Two-Hot 奖励", subtext="$\\hat{o}_t^{\\mathrm{sym}},\\; \\mathcal{L}_{\\mathrm{TwoHot}}(l_t^r, r_t)$", fc="#EDE9FE", ec="#6D28D9", fontsize=8.0)
 
-    # KL Balancing badge
-    draw_box(ax, 3.78, 2.48, 1.89, 0.44, "KL平衡 ($\\alpha=0.8$) + Free Nats", fc="#FFF1F2", ec="#E11D48", lw=1.2, fontsize=7.9, tc="#9F1239")
+    draw_arrow(ax, 1.52, 3.10, 1.90, 2.84, color="#1D4ED8")
+    draw_arrow(ax, 1.52, 2.10, 1.90, 2.56, color="#C05621")
+    draw_arrow(ax, 1.52, 0.90, 1.90, 0.90, color="#15803D")
+    draw_arrow(ax, 3.32, 2.90, 3.70, 3.58, color="#B45309", label="$h_t$", lx=-0.10, ly=0.14)
+    draw_arrow(ax, 3.32, 2.48, 3.70, 1.95, color="#BE185D")
+    draw_arrow(ax, 3.32, 0.95, 3.70, 1.72, color="#15803D", label="$e_t$", lx=0.04, ly=-0.15)
+    draw_arrow(ax, 4.79, 3.28, 4.79, 3.00, color="#E11D48")
+    draw_arrow(ax, 4.79, 2.24, 4.79, 2.50, color="#E11D48")
+    draw_arrow(ax, 4.79, 1.48, 4.79, 1.16, color="#6D28D9", label="$[h_t, z_t]$", lx=0.45, ly=0.0)
 
-    # Decoder & Reward Head
-    draw_box(ax, 3.75, 0.38, 2.1, 0.72, "解码与奖励预测头", subtext="$\\hat{o}_t = \\mathrm{Dec}(h_t,z_t),\\; \\hat{r}_t = \\mathrm{Rew}(h_t,z_t)$", fc="#EDE9FE", ec="#6D28D9", fontsize=8.1)
-
-    # Arrows inside Left panel
-    draw_arrow(ax, 1.52, 3.05, 1.93, 2.82, color="#1D4ED8")
-    draw_arrow(ax, 1.52, 2.05, 1.93, 2.52, color="#C05621")
-    draw_arrow(ax, 1.52, 0.87, 1.93, 0.87, color="#15803D")
-    draw_arrow(ax, 3.32, 2.88, 3.73, 3.55, color="#B45309", label="$h_t$", lx=-0.12, ly=0.14)
-    draw_arrow(ax, 3.32, 2.45, 3.73, 1.92, color="#BE185D")
-    draw_arrow(ax, 3.32, 0.95, 3.73, 1.68, color="#15803D", label="$e_t$", lx=0.05, ly=-0.15)
-    draw_arrow(ax, 4.72, 3.23, 4.72, 2.94, color="#E11D48", style="-|>")
-    draw_arrow(ax, 4.72, 2.19, 4.72, 2.46, color="#E11D48", style="-|>")
-    draw_arrow(ax, 4.72, 1.43, 4.72, 1.12, color="#6D28D9", label="$[h_t, z_t]$", lx=0.42, ly=0.0)
-
-    # Right panel: Latent Imagination Actor-Critic
-    bg2 = FancyBboxPatch((6.35, 0.2), 4.0, 4.4, boxstyle="round,pad=0.04,rounding_size=0.1",
+    # Right panel: Scale-invariant Imagination AC
+    bg2 = FancyBboxPatch((6.38, 0.2), 4.07, 4.5, boxstyle="round,pad=0.04,rounding_size=0.1",
                          fc="#FFFBEB", ec="#D97706", lw=1.2, ls="--", zorder=1)
     ax.add_patch(bg2)
-    ax.text(8.35, 4.4, "模块二：潜在空间想象与策略优化",
-            ha="center", va="center", fontsize=10, fontweight="bold", color="#92400E")
+    ax.text(8.41, 4.48, "模块二：尺度不变潜空间想象 Actor-Critic",
+            ha="center", va="center", fontsize=9.8, fontweight="bold", color="#92400E")
 
-    draw_box(ax, 6.65, 3.25, 3.4, 0.72, "初始后验潜状态（停止梯度）", subtext="$s_\\tau = [h_\\tau, z_\\tau],\\; \\tau=t$", fc="#FCE7F3", ec="#BE185D", fontsize=8.6)
-    draw_box(ax, 6.65, 2.15, 1.55, 0.72, "Actor 策略网络", subtext="$\\hat{a}_\\tau \\sim \\pi_\\psi(s_\\tau)$", fc="#DBEAFE", ec="#1D4ED8", bold=True, fontsize=8.4)
-    draw_box(ax, 8.5, 2.15, 1.55, 0.72, "冻结 RSSM 先验", subtext="$p_\\theta(\\hat{s}_{\\tau+1} \\mid \\hat{s}_\\tau, \\hat{a}_\\tau)$", fc="#FEF3C7", ec="#B45309", bold=True, fontsize=8.2)
-    draw_box(ax, 6.65, 1.15, 3.4, 0.65, "想象轨迹 $H$ 步展开与 $\\lambda$-回报估计", subtext="$V_\\lambda(\\hat{s}_\\tau) = \\hat{r}_\\tau + \\gamma[(1-\\lambda)v_{\\bar{\\phi}} + \\lambda V_\\lambda(\\hat{s}_{\\tau+1})]$", fc="#EDE9FE", ec="#6D28D9", fontsize=8.2)
-    draw_box(ax, 6.65, 0.35, 1.58, 0.55, "Actor 梯度更新", subtext="$\\max_\\psi \\mathbb{E}[V_\\lambda + \\eta\\mathcal{H}]$", fc="#DCFCE7", ec="#15803D", fontsize=8.0)
-    draw_box(ax, 8.47, 0.35, 1.58, 0.55, "Critic 回归更新", subtext="$\\min_\\phi (v_\\phi - \\mathrm{sg}(V_\\lambda))^2$", fc="#FEE2E2", ec="#B91C1C", fontsize=8.0)
+    draw_box(ax, 6.65, 3.30, 3.52, 0.72, "初始后验潜状态（停止梯度）", subtext="$s_\\tau = [h_\\tau, z_\\tau]$", fc="#FCE7F3", ec="#BE185D", fontsize=8.5)
+    draw_box(ax, 6.65, 2.20, 1.62, 0.72, "Actor 策略", subtext="$\\hat{a}_\\tau \\sim \\pi_\\psi(s_\\tau)$", fc="#DBEAFE", ec="#1D4ED8", bold=True, fontsize=8.3)
+    draw_box(ax, 8.55, 2.20, 1.62, 0.72, "冻结先验转移", subtext="STE 离散滚动 $H$ 步", fc="#FEF3C7", ec="#B45309", bold=True, fontsize=8.1)
+    draw_box(ax, 6.65, 1.18, 3.52, 0.68, "5%–95% 百分位归一化与 $\\lambda$-回报", subtext="$S=\\max(1,\\mathrm{Per}_{95}-\\mathrm{Per}_5),\\; V_\\lambda / S$", fc="#EDE9FE", ec="#6D28D9", fontsize=8.1)
+    draw_box(ax, 6.65, 0.36, 1.64, 0.56, "Actor 更新", subtext="$\\max_\\psi (V_\\lambda/S + \\eta\\mathcal{H})$", fc="#DCFCE7", ec="#15803D", fontsize=7.9)
+    draw_box(ax, 8.53, 0.36, 1.64, 0.56, "Two-Hot Critic", subtext="$\\mathcal{L}_{\\mathrm{TwoHot}}(l_\\phi^v, V_\\lambda)$", fc="#FEE2E2", ec="#B91C1C", fontsize=7.9)
 
-    # Cross-panel transfer arrow
-    draw_arrow(ax, 5.72, 1.85, 6.63, 3.55, color="#BE185D", lw=1.6, ls="--", rad=-0.12, label="采样起点", lx=-0.05, ly=0.18)
-
-    # Arrows inside Right panel
-    draw_arrow(ax, 7.42, 3.23, 7.42, 2.89, color="#1D4ED8")
-    draw_arrow(ax, 8.22, 2.51, 8.48, 2.51, color="#C05621", label="$\\hat{a}_\\tau$", ly=0.18)
-    draw_arrow(ax, 9.27, 2.89, 8.85, 3.23, color="#B45309", rad=0.25, label="循环 $H$ 步", lx=0.52, ly=0.05)
-    draw_arrow(ax, 8.35, 2.13, 8.35, 1.82, color="#6D28D9")
-    draw_arrow(ax, 7.44, 1.13, 7.44, 0.92, color="#15803D")
-    draw_arrow(ax, 9.26, 1.13, 9.26, 0.92, color="#B91C1C")
+    draw_arrow(ax, 5.89, 1.88, 6.63, 3.60, color="#BE185D", lw=1.6, ls="--", rad=-0.12, label="梦境起点", lx=-0.04, ly=0.18)
+    draw_arrow(ax, 7.46, 3.28, 7.46, 2.94, color="#1D4ED8")
+    draw_arrow(ax, 8.29, 2.56, 8.53, 2.56, color="#C05621", label="$\\hat{a}_\\tau$", ly=0.18)
+    draw_arrow(ax, 9.36, 2.94, 8.92, 3.28, color="#B45309", rad=0.25, label="循环 $H$ 步", lx=0.52, ly=0.05)
+    draw_arrow(ax, 8.41, 2.18, 8.41, 1.88, color="#6D28D9")
+    draw_arrow(ax, 7.47, 1.16, 7.47, 0.94, color="#15803D")
+    draw_arrow(ax, 9.35, 1.16, 9.35, 0.94, color="#B91C1C")
 
     plt.tight_layout(pad=0.2)
-    plt.savefig(os.path.join(OUT_DIR, "fig3_rssm_architecture.png"), dpi=300, bbox_inches="tight")
+    plt.savefig(os.path.join(OUT_DIR, "fig3_dreamerv3_architecture.png"), dpi=300, bbox_inches="tight")
     plt.close()
 
 
-def make_fig4_imagination_rollout():
-    """图 4：潜空间 H 步开环想象展开图（绿色为真实滤波热身，蓝色为纯脑内推演，红虚线为重参数化梯度回传路径）。"""
-    fig, ax = plt.subplots(figsize=(10.5, 4.1), dpi=300)
-    ax.set_xlim(0, 10.5)
-    ax.set_ylim(0, 4.2)
-    ax.axis("off")
+def make_fig4_symlog_twohot_mechanism():
+    """图 4：Symlog 压缩曲线、Two-Hot 线性分桶编码与 5%–95% 百分位尺度不变性示意图。"""
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.3), dpi=300)
 
-    # Background zones
-    z1 = FancyBboxPatch((0.2, 0.25), 2.55, 3.7, boxstyle="round,pad=0.04,rounding_size=0.1",
-                        fc="#F0FDF4", ec="#16A34A", lw=1.2, ls="--", zorder=1)
-    z2 = FancyBboxPatch((2.95, 0.25), 7.35, 3.7, boxstyle="round,pad=0.04,rounding_size=0.1",
-                        fc="#EFF6FF", ec="#2563EB", lw=1.2, ls="--", zorder=1)
-    ax.add_patch(z1)
-    ax.add_patch(z2)
-    ax.text(1.47, 3.72, "真实轨迹上下文滤波", ha="center", va="center", fontsize=9.5, fontweight="bold", color="#166534")
-    ax.text(6.62, 3.72, "纯潜在空间 $H$ 步开环想象与解析梯度回传（无需真实环境交互）",
-            ha="center", va="center", fontsize=9.5, fontweight="bold", color="#1E40AF")
+    # (a) Symlog compression curve
+    ax = axes[0]
+    xs = np.linspace(-1000, 1000, 500)
+    ys = np.sign(xs) * np.log1p(np.abs(xs))
+    ax.plot(xs, ys, color="#1E5AA8", lw=2.3, label="$\\mathrm{symlog}(x)$")
+    ax.axhline(0, color="#CBD5E1", lw=0.8)
+    ax.axvline(0, color="#CBD5E1", lw=0.8)
+    ax.scatter([-1000, 0, 1000], [-np.log1p(1000), 0, np.log1p(1000)], color="#DC2626", zorder=5, s=30)
+    ax.annotate("$-1000 \\to -6.91$", xy=(-1000, -6.91), xytext=(-780, -4.5),
+                arrowprops=dict(arrowstyle="->", color="#DC2626"), fontsize=8, color="#DC2626")
+    ax.annotate("$+1000 \\to +6.91$", xy=(1000, 6.91), xytext=(220, 4.3),
+                arrowprops=dict(arrowstyle="->", color="#DC2626"), fontsize=8, color="#DC2626")
+    ax.set_title("(a) Symlog 对称对数压缩", fontsize=9.5, fontweight="bold")
+    ax.set_xlabel("原始奖励/观测值 $x$", fontsize=8.5)
+    ax.set_ylabel("压缩值 $\\mathrm{symlog}(x)$", fontsize=8.5)
+    ax.grid(True, ls="--", alpha=0.4)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
 
-    xs = [0.85, 2.15, 3.75, 5.45, 7.15, 9.25]
-    labels = ["t-1", "t", "t+1", "t+2", "...", "t+H"]
+    # (b) Two-Hot bin interpolation illustration
+    ax = axes[1]
+    bins = np.arange(-10, -3, 1.0)
+    weights = np.zeros_like(bins)
+    # Example target symlog(y) = -7.35 -> 0.35 on -8, 0.65 on -7
+    weights[2] = 0.35
+    weights[3] = 0.65
+    colors = ["#CBD5E1" if w == 0 else "#1E5AA8" for w in weights]
+    ax.bar(bins, weights, width=0.62, color=colors, edgecolor="#334155", lw=1.0)
+    ax.axvline(-7.35, color="#DC2626", ls="--", lw=1.8, label="目标 $\\mathrm{symlog}(y)=-7.35$")
+    ax.text(-8.0, 0.40, "0.35", ha="center", fontsize=8.2, fontweight="bold", color="#1E5AA8")
+    ax.text(-7.0, 0.70, "0.65", ha="center", fontsize=8.2, fontweight="bold", color="#1E5AA8")
+    ax.set_ylim(0, 0.92)
+    ax.set_title("(b) Two-Hot 相邻桶线性插值编码", fontsize=9.5, fontweight="bold")
+    ax.set_xlabel("Symlog 离散桶中心 $b_k$", fontsize=8.5)
+    ax.set_ylabel("Two-Hot 目标权重", fontsize=8.5)
+    ax.legend(fontsize=7.8, loc="upper right", frameon=True)
+    ax.grid(True, ls="--", alpha=0.4)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
 
-    for i, (x, lb) in enumerate(zip(xs, labels)):
-        if lb == "...":
-            ax.text(x, 1.72, "···", ha="center", va="center", fontsize=22, fontweight="bold", color="#3B82F6")
-            continue
-        is_real = i < 2
-        fc = "#DCFCE7" if is_real else "#DBEAFE"
-        ec = "#15803D" if is_real else "#1D4ED8"
-        state_lbl = f"$s_{{{lb}}}$" if is_real else f"$\\hat{{s}}_{{{lb}}}$"
-        draw_box(ax, x - 0.42, 1.42, 0.84, 0.6, state_lbl, fc=fc, ec=ec, bold=True, fontsize=10)
+    # (c) 5%-95% Percentile Normalization vs Outliers
+    ax = axes[2]
+    rng = np.random.default_rng(7)
+    vals = np.concatenate([rng.normal(-120, 35, 95), np.array([-1500, -1400, -1350, 50, 80])])
+    ax.hist(vals, bins=28, color="#93C5FD", edgecolor="#1E5AA8", alpha=0.85)
+    p5, p95 = np.percentile(vals, [5, 95])
+    ax.axvline(p5, color="#059669", lw=2.0, ls="--", label=f"5% 分位 ({p5:.0f})")
+    ax.axvline(p95, color="#D97706", lw=2.0, ls="--", label=f"95% 分位 ({p95:.0f})")
+    ax.axvspan(p5, p95, color="#DCFCE7", alpha=0.35, label="尺度 $S=\\max(1, P_{95}-P_5)$")
+    ax.set_title("(c) 5%–95% 百分位抗离群缩放", fontsize=9.5, fontweight="bold")
+    ax.set_xlabel("想象轨迹回报 $V_\\lambda$", fontsize=8.5)
+    ax.set_ylabel("样本频数", fontsize=8.5)
+    ax.legend(fontsize=7.4, loc="upper left", frameon=True)
+    ax.grid(True, ls="--", alpha=0.4)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
 
-        if is_real:
-            draw_box(ax, x - 0.35, 2.38, 0.7, 0.44, f"$o_{{{lb}}}$", fc="white", ec="#15803D", fontsize=8.8)
-            draw_arrow(ax, x, 2.36, x, 2.04, color="#15803D", lw=1.3)
-        else:
-            # Predicted reward and value
-            draw_box(ax, x - 0.50, 2.34, 1.00, 0.48, f"$\\hat{{r}}_{{{lb}}},\\; v_\\phi$", fc="#EDE9FE", ec="#6D28D9", fontsize=8.4)
-            draw_arrow(ax, x, 2.04, x, 2.32, color="#6D28D9", lw=1.3)
-
-        # Action below for imagined transitions
-        if 1 <= i < len(xs) - 1 and lb != "...":
-            a_lbl = f"$\\hat{{a}}_{{{lb}}}$"
-            draw_box(ax, x - 0.35, 0.52, 0.7, 0.44, a_lbl, fc="#FFF5EB", ec="#C05621", fontsize=8.8)
-            draw_arrow(ax, x, 1.40, x, 0.98, color="#1D4ED8", lw=1.2)
-            nxt_x = xs[i + 1]
-            if labels[i + 1] != "...":
-                draw_arrow(ax, x + 0.37, 0.74, nxt_x - 0.38, 1.42, color="#C05621", lw=1.3)
-
-        # State transition forward arrows
-        if i < len(xs) - 1:
-            nxt_x = xs[i + 1]
-            if labels[i + 1] == "...":
-                draw_arrow(ax, x + 0.44, 1.72, nxt_x - 0.35, 1.72, color="#2563EB", lw=1.6)
-            else:
-                draw_arrow(ax, x + 0.44, 1.72, nxt_x - 0.44, 1.72,
-                           color="#15803D" if i == 0 else "#2563EB", lw=1.6)
-
-    # Connect "..." to t+H
-    draw_arrow(ax, 7.52, 1.72, 8.81, 1.72, color="#2563EB", lw=1.6)
-
-    # Red dashed gradient backprop arc cleanly between rewards (y=2.82) and title (y=3.72)
-    draw_arrow(ax, 9.25, 2.86, 3.75, 2.86, color="#DC2626", lw=1.8, ls="--", rad=0.14,
-               label="解析梯度反传 $\\nabla_\\psi V_\\lambda$（经重参数化穿过冻结 RSSM 动力学）", ly=0.34, lsize=8.3)
-    draw_arrow(ax, 3.75, 1.39, 2.52, 0.82, color="#DC2626", lw=1.6, ls="--", rad=-0.2)
-
-    plt.tight_layout(pad=0.2)
-    plt.savefig(os.path.join(OUT_DIR, "fig4_imagination_rollout.png"), dpi=300, bbox_inches="tight")
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUT_DIR, "fig4_symlog_twohot_mechanism.png"), dpi=300, bbox_inches="tight")
     plt.close()
 
 
 if __name__ == "__main__":
     make_fig1_taxonomy()
-    make_fig2_pgm_comparison()
-    make_fig3_rssm_architecture()
-    make_fig4_imagination_rollout()
-    print("Generated Figures 1-4 successfully in", OUT_DIR)
+    make_fig2_latent_comparison()
+    make_fig3_dreamerv3_architecture()
+    make_fig4_symlog_twohot_mechanism()
+    print("Generated DreamerV3 Figures 1-4 successfully in", OUT_DIR)
